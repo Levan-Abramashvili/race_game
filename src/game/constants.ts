@@ -47,5 +47,12 @@ export const WAVE_PERIOD_FRAMES = 600; // полный цикл волны, ~10 
 export const RAM_DURATION = 300; // ~5 секунд при 60 FPS
 export const BONUS_SIZE = 32;
 
+// Фаза 2: запускается по прогрессу (очкам) и меняет два игровых параметра.
+// Все настройки фазы собраны здесь — порог легко подкрутить.
+export const PHASE2_SCORE = 300; // порог очков для перехода в фазу 2 (~15 с игры)
+export const PHASE2_SPEED_MULT = 1.25; // фаза 2: дорога и враги быстрее на 25%
+export const PHASE2_SPAWN_MULT = 0.7; // фаза 2: интервал спавна короче на 30% (машин чаще)
+export const PHASE2_BANNER_FRAMES = 120; // сколько кадров видна надпись «ФАЗА 2» (~2 с)
+
 // Рекорд в localStorage
 export const BEST_KEY = 'racer_best';

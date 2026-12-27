@@ -14,6 +14,10 @@ import {
   PLAYER_COLOR,
   PLAYER_H,
   PLAYER_MAX_SPEED,
+  PHASE2_BANNER_FRAMES,
+  PHASE2_SCORE,
+  PHASE2_SPAWN_MULT,
+  PHASE2_SPEED_MULT,
   PLAYER_W,
   POLICE_H,
   POLICE_W,
@@ -58,6 +62,10 @@ export class RacerGame {
   private roadOffset = 0;
   /** Остаток дистанции дороги до следующего спавна врага. */
   private spawnDistance = 0;
+  /** Текущая фаза игры: 1 — обычная, 2 — запускается по прогрессу (очкам). */
+  private phase: 1 | 2 = 1;
+  /** Остаток кадров показа баннера «ФАЗА 2». */
+  private phase2BannerFrames = 0;
 
   private readonly keys = { left: false, right: false };
   private touchX: number | null = null;
@@ -122,7 +130,8 @@ export class RacerGame {
       this.keys.right = true;
       e.preventDefault();
     }
-    if (code === 'Escape') {
+    // Пауза — только в идущей игре: на старте и после аварии Esc не нужен
+    if (code === 'Escape' && this.started && !this.gameOver) {
       this.paused = !this.paused;
       e.preventDefault();
     }
@@ -319,7 +328,6 @@ export class RacerGame {
 
   private drawBonus(b: Bonus): void {
     const ctx = this.ctx;
-    b.pulse += 0.15;
     const cx = b.x + b.w / 2;
     const cy = b.y + b.h / 2;
     const r = b.w / 2 + Math.sin(b.pulse) * 3;
@@ -404,6 +412,11 @@ export class RacerGame {
     }
   }
 
+  /** Эффективная скорость дороги: в фазе 2 она выше, чем в первой. */
+  private get roadSpeed(): number {
+    return this.speed * (this.phase === 2 ? PHASE2_SPEED_MULT : 1);
+  }
+
   private drawHUD(): void {
     const ctx = this.ctx;
 
@@ -426,7 +439,18 @@ export class RacerGame {
     ctx.strokeRect(this.width - 100, 10, 90, 30);
     ctx.fillStyle = '#4cc9f0';
     ctx.font = 'bold 13px Segoe UI';
-    ctx.fillText('⚡ ' + Math.floor(this.speed * 20) + ' км/ч', this.width - 92, 30);
+    ctx.fillText('⚡ ' + Math.floor(this.roadSpeed * 20) + ' км/ч', this.width - 92, 30);
+
+    // Индикатор фазы 2
+    if (this.phase === 2) {
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(this.width - 100, 46, 90, 24);
+      ctx.strokeStyle = '#fbbf24';
+      ctx.strokeRect(this.width - 100, 46, 90, 24);
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = 'bold 13px Segoe UI';
+      ctx.fillText('ФАЗА 2', this.width - 92, 63);
+    }
 
     // Индикатор тарана
     if (this.ramFrames > 0) {
@@ -478,7 +502,15 @@ export class RacerGame {
     this.bonus = null;
     this.ramFrames = 0;
     this.spawnDistance = SPAWN_GAP_MIN;
+    this.phase = 1;
+    this.phase2BannerFrames = 0;
     this.police.x = this.player.x;
+  }
+
+  /** Переход в фазу 2: единственное место, где она включается. */
+  private enterPhase2(): void {
+    this.phase = 2;
+    this.phase2BannerFrames = PHASE2_BANNER_FRAMES;
   }
 
   private update(): void {
@@ -499,30 +531,34 @@ export class RacerGame {
     this.police.x += (this.player.x + (this.player.w - this.police.w) / 2 - this.police.x) * 0.12;
     this.police.y = this.player.y + this.player.h + 12;
 
+    // Эффективная скорость дороги: в фазе 2 она выше
+    const roadSpeed = this.roadSpeed;
+
     // Движение разметки
-    this.roadOffset = (this.roadOffset + this.speed) % DASH_PERIOD;
+    this.roadOffset = (this.roadOffset + roadSpeed) % DASH_PERIOD;
 
     // Деревья
     for (const t of this.trees) {
-      t.y += this.speed;
+      t.y += roadSpeed;
       if (t.y > this.height + 20) t.y -= this.height + 100;
     }
 
     // Спавн врагов: уменьшаем остаток дистанции до следующего спавна,
     // поэтому плотность машин не зависит от текущей скорости.
-    this.spawnDistance -= this.speed;
+    this.spawnDistance -= roadSpeed;
     if (this.spawnDistance <= 0) {
       this.spawnEnemy();
       // Волны плотности: интервал плавно ходит между густым и редким,
       // плюс небольшой случайный разброс, чтобы спавн не был механическим.
       const wave = (Math.sin((this.frame / WAVE_PERIOD_FRAMES) * Math.PI * 2) + 1) / 2;
-      const gap = SPAWN_GAP_MIN + (SPAWN_GAP_MAX - SPAWN_GAP_MIN) * wave;
+      const spawnMult = this.phase === 2 ? PHASE2_SPAWN_MULT : 1;
+      const gap = (SPAWN_GAP_MIN + (SPAWN_GAP_MAX - SPAWN_GAP_MIN) * wave) * spawnMult;
       this.spawnDistance = gap * (1 + (Math.random() * 2 - 1) * SPAWN_GAP_JITTER);
     }
 
     // Движение врагов: скролл дороги минус собственная скорость (едут вперёд)
     for (const e of this.enemies) {
-      e.y += this.speed - e.own;
+      e.y += roadSpeed - e.own;
     }
 
     // Разводим машины в одной полосе, чтобы они не проваливались друг в друга
@@ -547,7 +583,8 @@ export class RacerGame {
     // Спавн и движение бонуса
     if (!this.bonus && this.ramFrames === 0 && Math.random() < 0.004) this.spawnBonus();
     if (this.bonus) {
-      this.bonus.y += this.speed;
+      this.bonus.y += roadSpeed;
+      this.bonus.pulse += 0.15;
       if (this.bonus.y > this.height + 60) this.bonus = null;
 
       // Подбор бонуса
@@ -585,6 +622,11 @@ export class RacerGame {
     if (this.frame % 3 === 0) this.score++;
     if (this.frame % SPEED_UP_EVERY === 0 && this.speed < MAX_SPEED) this.speed += SPEED_STEP;
     if (this.shake > 0) this.shake--;
+    if (this.phase2BannerFrames > 0) this.phase2BannerFrames--;
+
+    // Фаза 2 запускается по прогрессу игрока (очкам), а не по времени.
+    // Проверка стоит после начисления очков, поэтому срабатывает сразу при пороге.
+    if (this.phase === 1 && this.score >= PHASE2_SCORE) this.enterPhase2();
   }
 
   private draw(): void {
@@ -632,7 +674,30 @@ export class RacerGame {
       this.drawOverlay('⏸ ПАУЗА', 'Esc — продолжить', '#fbbf24');
     } else if (this.gameOver) {
       this.drawOverlay('💥 АВАРИЯ!', 'Enter — заново', '#ff3b3b');
+    } else if (this.phase2BannerFrames > 0) {
+      this.drawPhaseBanner();
     }
+  }
+
+  /** Всплывающая надпись «ФАЗА 2» в момент перехода: сигнал игроку. */
+  private drawPhaseBanner(): void {
+    const ctx = this.ctx;
+    // Плавно гаснет к концу показа
+    const alpha = Math.min(1, this.phase2BannerFrames / 40);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(0, this.height / 2 - 62, this.width, 96);
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = 'bold 42px Segoe UI';
+    ctx.textAlign = 'center';
+    ctx.fillText('ФАЗА 2', this.width / 2, this.height / 2 - 6);
+    ctx.fillStyle = '#fff';
+    ctx.font = '15px Segoe UI';
+    ctx.fillText('Машины быстрее и едут чаще!', this.width / 2, this.height / 2 + 22);
+    ctx.textAlign = 'left';
+    ctx.restore();
   }
 
   private readonly loop = (): void => {
