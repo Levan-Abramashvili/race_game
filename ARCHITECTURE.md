@@ -8,12 +8,12 @@ flowchart TD
     MAIN --> GAME["RacerGame<br/>(src/game/RacerGame.ts)"]
 
     subgraph INPUT["Ввод"]
-        KEYS["onKeyDown / onKeyUp<br/>← → A D, Esc, Enter"]
-        TOUCH["onTouchStart / Move / End<br/>свайпы"]
+        KEYS["onKeyDown / onKeyUp<br/>← → A D, Esc, Enter, M"]
+        MOUSE["onMouseDown / onTouch*<br/>клик, тап, свайп → handleTap()"]
     end
 
     subgraph STATE["Состояние игры"]
-        ST["score, speed, phase, paused,<br/>gameOver, started, ramFrames,<br/>bonus, enemies, trees"]
+        ST["score, speed, phase 1–3, mode (levels/endless),<br/>levelIndex, locationIndex, lives,<br/>coins, totalCoins, paused, gameOver,<br/>started, levelComplete, ramFrames,<br/>enemies, bonuses, trees, difficulty,<br/>playerVx/playerTilt, banner*"]
     end
 
     subgraph LOOP["Игровой цикл"]
@@ -23,29 +23,32 @@ flowchart TD
     end
 
     subgraph LOGIC["Правила (внутри update)"]
-        MOVE["Движение игрока,<br/>дороги, деревьев, бонуса"]
-        SPAWN["spawnEnemy() / spawnBonus()<br/>волны плотности"]
-        COLLIDE["collide()<br/>столкновения и таран"]
+        MOVE["Движение игрока (инерция),<br/>дороги, декора, бонусов"]
+        SPAWN["spawnEnemy() / pickEnemyKind() /<br/>spawnBonus() / spawnCoinLine()<br/>волны плотности, пары в фазе 3"]
+        COLLIDE["collide()<br/>столкновения, таран, жизни, монеты"]
         SCORE["Очки и ускорение"]
-        PHASE["enterPhase2()<br/>переход по score ≥ PHASE2_SCORE"]
+        PHASE["enterPhase(2|3) / enterLocation() /<br/>completeLevel() — по score и режиму"]
     end
 
     subgraph RENDER["Отрисовка (внутри draw)"]
-        ROAD["drawRoad / drawTrees"]
-        CARS["drawCar / drawPolice / drawBonus"]
-        HUD["drawHUD<br/>очки, рекорд, скорость, ФАЗА 2"]
-        OVER["drawOverlay<br/>старт / пауза / авария"]
-        BANNER["drawPhaseBanner<br/>«ФАЗА 2»"]
+        ROAD["drawRoad / drawDecor (локации)"]
+        CARS["drawCar → drawBike / drawTruck / drawVan /<br/>drawBus / drawSport / drawPickup<br/>drawBonus / drawPoliceLights"]
+        HUD["drawHUD<br/>очки, рекорд, монеты, скорость,<br/>фаза, уровень/локация, сердца, таран"]
+        MENU["drawMenu<br/>режим, сложность, СТАРТ"]
+        OVER["drawOverlay / drawGameOverOverlay /<br/>drawLevelCompleteOverlay"]
+        BANNER["drawPhaseBanner<br/>«ФАЗА N» / «ЛОКАЦИЯ» из banner*"]
+        PAUSEBTN["drawPauseButton ⏸"]
     end
 
     CFG["constants.ts<br/>все настройки"]
     TYPES["types.ts<br/>типы объектов"]
-    STORAGE["localStorage<br/>рекорд (BEST_KEY)"]
+    STORAGE["localStorage<br/>рекорд (BEST_KEY), банк монет (COINS_KEY),<br/>прогресс уровней (LEVEL_KEY)"]
 
     HTML --> MAIN
     KEYS --> ST
-    TOUCH --> ST
-    KEYS -->|"Enter → restart()"| RESTART["restart()"]
+    MOUSE --> ST
+    KEYS -->|"Enter → startGame()"| RESTART["startGame() / returnToMenu()"]
+    MOUSE --> RESTART
     RESTART --> ST
 
     LOOPF --> UPDATE
@@ -61,27 +64,28 @@ flowchart TD
     CFG -.->|"читают параметры"| UPDATE
     CFG -.-> DRAW
     TYPES -.->|"типы"| GAME
-    UPDATE -->|"рекорд"| STORAGE
-    STORAGE -->|"лучший счёт"| ST
+    UPDATE -->|"рекорд, монеты, уровень"| STORAGE
+    STORAGE -->|"лучший счёт, монеты, уровень"| ST
 
-    PHASE -->|"phase = 2, баннер"| ST
-    ST -->|"phase === 2:<br/>скорость ×1.25,<br/>спавн ×0.7"| UPDATE
+    PHASE -->|"phase = 2|3, локация, levelComplete, баннер"| ST
+    ST -->|"phase: скорость ×1.1 / ×1.25,<br/>спавн ×0.95 / ×0.9, пары в фазе 3;<br/>уровень: своя цель, фазы и скорость"| UPDATE
 ```
 
 ## Кто что меняет
 
 | Часть | Где | Кто вызывает / кто меняет |
 |---|---|---|
-| Ввод | `onKeyDown`, `onKeyUp`, `onTouch*` | DOM-события → `keys`, `paused`, `started`, `restart()` |
-| Состояние | поля `RacerGame` | меняются только в `update()`, `restart()`, обработчиках ввода |
-| Правила | `update()` | вызывает `spawnEnemy`, `spawnBonus`, `collide`, `enterPhase2` |
-| Фаза 2 | `enterPhase2()` | вызывается из `update()` при `score >= PHASE2_SCORE`; читается в `roadSpeed` и спавне |
+| Ввод | `onKeyDown`, `onKeyUp`, `onMouseDown`, `onTouch*` | DOM-события → `keys`, `paused`, `started`, `mode`, `handleTap()`, `startGame()` |
+| Меню и кнопки | `handleTap()`, `getMenuLayout()`, `getOverLayout()`, `getPauseButton()` | клик/тап → выбор режима и сложности, старт, рестарт, пауза, меню |
+| Состояние | поля `RacerGame` | меняются только в `update()`, `startGame()`, `returnToMenu()`, обработчиках ввода |
+| Правила | `update()` | вызывает `spawnEnemy`, `pickEnemyKind`, `spawnBonus`, `spawnCoinLine`, `collide`, `enterPhase`, `enterLocation`, `completeLevel` |
+| Фазы и режимы | `enterPhase(2|3)`, `enterLocation()`, `completeLevel()` | вызываются из `update()` по `score`, `mode` и порогам уровня; читаются в `roadSpeed`, `spawnMult`, `maxSpeed`, HUD |
 | Настройки | `constants.ts` | только читаются; ничего не меняют |
 | Отрисовка | `draw()` и `draw*` | читает состояние, само состояние не меняет |
-| Цикл | `loop()` | `update()` → `draw()` → `requestAnimationFrame` |
+| Цикл | `loop()` | `update()` → `updateEffects()` → `draw()` → `requestAnimationFrame` |
 
 ## Хрупкое место
 
 `update()` — один большой метод, который делает сразу всё: движение, спавн, коллизии,
-очки, фазу. Новое правило легко ломает соседнее (например, фаза 2 трогает сразу скорость,
-спавн, врагов, бонус и HUD).
+очки, фазы, режимы. Новое правило легко ломает соседнее (например, фазы и локации трогают
+скорость, спавн, врагов, бонусы, HUD и экраны).

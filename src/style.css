@@ -5,7 +5,7 @@
 }
 
 body {
-  background: linear-gradient(135deg, #1a1a2e, #16213e);
+  background: radial-gradient(ellipse at 50% 30%, #462643, #151426 48%, #090a14);
   min-height: 100vh;
   display: flex;
   align-items: center;
@@ -21,11 +21,15 @@ body {
      Внутреннее разрешение canvas не меняется, поэтому логика игры прежняя.
      Надписей вокруг окна нет, поэтому canvas занимает почти всю высоту экрана. */
   height: min(calc(100vh - 24px), calc((100vw - 24px) * 820 / 500), 1200px);
+  /* На мобильных 100vh больше видимой области из-за адресной строки — берём dvh */
+  height: min(calc(100dvh - 24px), calc((100vw - 24px) * 820 / 500), 1200px);
   width: auto;
   aspect-ratio: 500 / 820;
-  border: 3px solid #4cc9f0;
-  border-radius: 12px;
-  box-shadow: 0 0 30px rgba(76, 201, 240, 0.4);
+  /* Свайп по полю не должен прокручивать страницу на телефоне */
+  touch-action: none;
+  border: none;
+  border-radius: 22px;
+  box-shadow: 0 20px 70px #0009, 0 0 0 1px #ffffff18;
   background: #2d5a2d;
   display: block;
 }
