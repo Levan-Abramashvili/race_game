@@ -1,7 +1,10 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig(({ command }) => ({
-  define: { __RACER_PROFILE__: JSON.stringify(command === 'serve') },
+  define: {
+    __RACER_PROFILE__: JSON.stringify(command === 'serve'),
+    __ANALYTICS_DEV__: JSON.stringify(command === 'serve'),
+  },
   plugins: [{
     name: 'local-performance-samples',
     apply: 'serve',

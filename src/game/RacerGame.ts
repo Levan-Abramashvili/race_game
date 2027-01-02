@@ -1,3 +1,5 @@
+import { track } from '../analytics';
+import { RunTelemetry } from './telemetry';
 import { profileEnabled, recordFrame } from './performance';
 import { GameSound } from './sound';
 import { LOGIN_REWARDS, CLEAN_FRAMES, CLOSE_GAP, POINTS, PIXELS_PER_METER, course, rating, missions, today, type TaskKey } from './progress';
@@ -104,6 +106,7 @@ export class RacerGame {
   private speed = BASE_SPEED;
   private gameOver = false;
   private readonly sound = new GameSound();
+  private readonly telemetry = new RunTelemetry();
   private paused = false;
   private confirmingExit = false;
   private readonly pauseTop = { x: 60, y: 501, w: 380, h: 56 };
@@ -239,6 +242,8 @@ export class RacerGame {
       this.lastTick = undefined;
       this.redraw = true;
       this.sound.setHidden(document.hidden);
+      if (document.hidden) this.telemetry.pause();
+      else if (this.started && !this.paused && !this.gameOver && !this.levelComplete) this.telemetry.resume();
     });
     requestAnimationFrame(this.loop);
     this.warmGraphics();
@@ -1596,7 +1601,9 @@ export class RacerGame {
   private chooseCar(i: number): void {
     const car = CARS[i];
     this.preview = i;
-    if (!this.owned.has(car.id)) {
+    const purchased = !this.owned.has(car.id);
+    const changed = this.selected.id !== car.id;
+    if (purchased) {
       if (this.totalCoins < car.price) return;
       this.totalCoins -= car.price;
       this.owned.add(car.id);
@@ -1605,6 +1612,10 @@ export class RacerGame {
     void this.sound.play('coin', .23, .85);
     this.player.color = car.color;
     this.saveCoins();
+    if (purchased || changed) track('upgrade_selected', {
+      screen: 'garage', phase: 0, upgrade_id: car.id, car_id: car.id,
+      purchased, spent_coins: purchased ? car.price : 0,
+    });
   }
 
   private drawGarage(): void {
@@ -1960,6 +1971,7 @@ export class RacerGame {
   }
 
   private pauseGame(): void {
+    this.telemetry.pause();
     this.sound.stop();
     this.paused = true;
     this.sound.setRacing(false);
@@ -1975,6 +1987,7 @@ export class RacerGame {
       this.confirmingExit = true;
     } else {
       this.paused = false;
+      if (!document.hidden) this.telemetry.resume();
       this.sound.setRacing(true);
       this.cancelTouch();
     }
@@ -2077,6 +2090,11 @@ export class RacerGame {
       this.locationStage = 0;
     }
 
+    this.telemetry.begin({
+      mode: this.mode, level: this.mode === 'levels' ? this.levelIndex + 1 : 0,
+      difficulty: this.mode === 'levels' ? LEVELS[this.levelIndex].difficulty : this.difficulty,
+      location: this.location.id, car_id: this.selected.id,
+    });
     // Баннер начала: локация и режим
     this.bannerTitle = this.mode === 'levels' ? 'УРОВЕНЬ ' + (this.levelIndex + 1) : 'БЕСКОНЕЧНЫЙ ЗАЕЗД';
     this.bannerSub = this.location.label + (this.mode === 'levels' ? '  ·  ' + this.levelTarget + ' м' : '');
@@ -2084,8 +2102,18 @@ export class RacerGame {
     this.phase2BannerFrames = PHASE2_BANNER_FRAMES;
   }
 
+  private telemetryResult() {
+    return {
+      score: this.score, phase: this.phase,
+      coins: this.coins, distance_m: this.meters, location: this.location.id,
+    };
+  }
+
   /** Возврат в меню (выбор режима и сложности) с экрана аварии или победы. */
   private returnToMenu(): void {
+    if (this.started && !this.gameOver && !this.levelComplete) {
+      this.telemetry.finish('abandoned', this.telemetryResult());
+    }
     if (this.levelComplete) this.levelIndex = Math.min(this.savedLevel, LEVELS.length - 1);
     this.started = false;
     this.sound.stopEnding();
@@ -2112,6 +2140,7 @@ export class RacerGame {
     this.levelComplete = true;
     void this.sound.finish('victory');
     if (!this.damaged) this.score += POINTS.perfect;
+    this.telemetry.finish('victory', { ...this.telemetryResult(), stars: rating(this.levelIndex, this.score) });
     this.stars[this.levelIndex] = Math.max(this.stars[this.levelIndex], rating(this.levelIndex, this.score));
     this.advanceTask('finish');
     this.saveCoins();
@@ -2155,6 +2184,9 @@ export class RacerGame {
   /** Переход в следующую фазу: единственное место, где фазы включаются. */
   private enterPhase(next: 2 | 3): void {
     this.phase = next;
+    this.telemetry.phase(next, {
+      score: this.score, location: this.location.id,
+    });
     this.bannerTitle = next === 3 ? 'ФАЗА 3' : 'ФАЗА 2';
     this.bannerSub = next === 3 ? 'Кульминация: скорость +25%, машины парами!' : 'Скорость +10%, машин больше!';
     this.bannerColor = next === 3 ? '#ff3b3b' : '#fbbf24';
@@ -2424,6 +2456,7 @@ export class RacerGame {
           this.invulnFrames = this.guardTime();
           if (this.lives <= 0) {
             this.gameOver = true;
+            this.telemetry.finish('defeat', this.telemetryResult());
             void this.sound.finish('defeat');
             this.shake = 20;
             this.saveBest();

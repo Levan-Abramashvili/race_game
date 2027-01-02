@@ -33,3 +33,50 @@ body {
   background: #2d5a2d;
   display: block;
 }
+
+/* Уведомление находится вне Canvas и не участвует в игровом цикле. */
+.analytics-notice {
+  position: fixed;
+  z-index: 10;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, calc(100vw - 24px));
+  padding: 18px;
+  border: 1px solid #ffbc65;
+  border-radius: 16px;
+  background: #17182d;
+  box-shadow: 0 8px 32px #0008;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.analytics-notice strong { color: #ffcb79; font-size: 18px; }
+.analytics-notice p { margin: 8px 0; }
+.analytics-notice a { color: #c2c8e0; font-size: 12px; }
+.analytics-actions { display: flex; gap: 10px; margin-top: 14px; }
+.analytics-actions button {
+  flex: 1;
+  padding: 10px;
+  border: 0;
+  border-radius: 9px;
+  background: #ffbc65;
+  color: #17182d;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+.analytics-actions button:last-child { background: #363952; color: #fff; }
+.analytics-settings {
+  position: fixed;
+  left: 8px;
+  bottom: max(4px, env(safe-area-inset-bottom));
+  z-index: 2;
+  border: 0;
+  background: #17182dcc;
+  color: #c2c8e0;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font: 11px Arial, sans-serif;
+  cursor: pointer;
+}
+.analytics-notice[hidden], .analytics-settings[hidden] { display: none; }
