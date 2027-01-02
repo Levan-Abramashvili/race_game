@@ -66,17 +66,4 @@ body {
   cursor: pointer;
 }
 .analytics-actions button:last-child { background: #363952; color: #fff; }
-.analytics-settings {
-  position: fixed;
-  left: 8px;
-  bottom: max(4px, env(safe-area-inset-bottom));
-  z-index: 2;
-  border: 0;
-  background: #17182dcc;
-  color: #c2c8e0;
-  border-radius: 6px;
-  padding: 3px 6px;
-  font: 11px Arial, sans-serif;
-  cursor: pointer;
-}
-.analytics-notice[hidden], .analytics-settings[hidden] { display: none; }
+.analytics-notice[hidden] { display: none; }

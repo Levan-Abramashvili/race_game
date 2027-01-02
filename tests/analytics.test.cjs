@@ -14,8 +14,8 @@ function setup({ dev = false, host = 'game.example', consent, counter = 12345678
   };
   const calls = [], scripts = [], elements = new Map();
   const element = () => ({ hidden: true, addEventListener() {} });
-  for (const id of ['analytics-notice', 'analytics-settings', 'analytics-allow', 'analytics-deny']) elements.set(id, element());
-  global.window = { location: { hostname: host }, ...(loaded ? { ym: (...args) => calls.push(args) } : {}) };
+  for (const id of ['analytics-notice', 'analytics-allow', 'analytics-deny']) elements.set(id, element());
+  global.window = { addEventListener() {}, location: { hostname: host }, ...(loaded ? { ym: (...args) => calls.push(args) } : {}) };
   global.document = { hidden: false, getElementById: id => elements.get(id), createElement: element, head: { appendChild: s => scripts.push(s) } };
   global.requestAnimationFrame = () => {};
   const config = require(path.join(root, 'analytics-config.js')).ANALYTICS_CONFIG;
@@ -151,4 +151,17 @@ test('Active duration uses monotonic time and excludes pauses/hidden intervals',
   t.phase(2,{});assert.equal(events.at(-1)[1].elapsed_sec,3.5);
   t.finish('defeat',{});now=999999;t.resume();t.finish('defeat',{});
   assert.equal(events.at(-1)[1].duration_sec,3.5);
+});
+
+test('Saved choice hides prompt until privacy link is opened', () => {
+  for (const consent of ['granted', 'denied']) {
+    const a = setup({ consent });
+    a.initAnalytics();
+    assert.equal(a.elements.get('analytics-notice').hidden, true);
+    const b = setup({ consent });
+    window.location.hash = '#privacy';
+    window.history = { replaceState() {} };
+    b.initAnalytics();
+    assert.equal(b.elements.get('analytics-notice').hidden, false);
+  }
 });

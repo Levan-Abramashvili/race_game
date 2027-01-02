@@ -80,13 +80,16 @@ export function initAnalytics(): void {
     if (saved === 'granted' || saved === 'denied') consent = saved;
   } catch { /* Можно играть без хранилища и без статистики. */ }
   const notice = document.getElementById('analytics-notice');
-  const settings = document.getElementById('analytics-settings');
   if (!configured() || localOnly()) return;
+  const openPreferences = () => {
+    if (notice && window.location.hash === '#privacy') {
+      notice.hidden = false;
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  };
   if (notice) notice.hidden = consent !== null;
-  if (settings) {
-    settings.hidden = false;
-    settings.addEventListener('click', () => { if (notice) notice.hidden = false; });
-  }
+  openPreferences();
+  window.addEventListener('hashchange', openPreferences);
   document.getElementById('analytics-allow')?.addEventListener('click', () => setAnalyticsConsent('granted'));
   document.getElementById('analytics-deny')?.addEventListener('click', () => setAnalyticsConsent('denied'));
   startCounter();
