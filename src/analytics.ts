@@ -28,7 +28,7 @@ function configured(): boolean {
 }
 
 function startCounter(): void {
-  if (initialized || failed || consent !== 'granted' || !configured() || localOnly()) return;
+  if (initialized || failed || consent === 'denied' || !configured() || localOnly()) return;
   try {
     // Асинхронная очередь официального API ym; ограничена на случай блокировщика.
     if (typeof window.ym !== 'function') {
@@ -87,12 +87,12 @@ export function initAnalytics(): void {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
   };
-  if (notice) notice.hidden = consent !== null;
+  if (notice) notice.hidden = true;
   openPreferences();
   window.addEventListener('hashchange', openPreferences);
   document.getElementById('analytics-allow')?.addEventListener('click', () => setAnalyticsConsent('granted'));
   document.getElementById('analytics-deny')?.addEventListener('click', () => setAnalyticsConsent('denied'));
-  startCounter();
+  if (!notice || notice.hidden) startCounter();
 }
 
 /** true означает принятие вызова, а не подтверждение доставки в отчёты. */
@@ -107,7 +107,7 @@ export function track(event: Goal, params: Params = {}): boolean {
     }
     if (DEV) console.debug('[analytics]', event, data);
     if (typeof window === 'undefined' || localOnly()) return DEV;
-    if (consent !== 'granted' || !initialized || failed || typeof window.ym !== 'function') return false;
+    if (consent === 'denied' || !initialized || failed || typeof window.ym !== 'function') return false;
     window.ym(ANALYTICS_CONFIG.counterId, 'reachGoal', event, data);
     return true;
   } catch {

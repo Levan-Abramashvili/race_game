@@ -24,15 +24,15 @@ function setup({ dev = false, host = 'game.example', consent, counter = 12345678
   return { ...analytics, calls, scripts, elements, values };
 }
 
-test('No script or goals without consent; refusal does not prevent playing', () => {
-  const a = setup({ loaded: false }); a.initAnalytics();
+test('No script or goals after previous refusal; refusal does not prevent playing', () => {
+  const a = setup({ loaded: false, consent: "denied" }); a.initAnalytics();
   assert.equal(a.scripts.length, 0); assert.equal(a.track('game_start', { run_id: 'a' }), false);
-  assert.equal(a.elements.get('analytics-notice').hidden, false);
+  assert.equal(a.elements.get('analytics-notice').hidden, true);
   a.setAnalyticsConsent('denied'); assert.equal(a.scripts.length, 0);
 });
 
-test('Consent initializes once, sends safe context, and can be withdrawn', () => {
-  const a = setup(); a.initAnalytics(); a.setAnalyticsConsent('granted'); a.initAnalytics(); a.setAnalyticsConsent('granted');
+test('Automatic startup initializes once, sends safe context, and can be withdrawn', () => {
+  const a = setup(); a.initAnalytics(); a.initAnalytics(); assert.equal(a.values.size, 0);
   assert.equal(a.calls.filter(x => x[1] === 'init').length, 1);
   assert.equal(a.calls[0][2].webvisor, false); assert.equal(a.calls[0][2].clickmap, false);
   assert(a.track('game_over', { run_id: 'a', score: 25, email: 'not-sent', x: 100, bad: Infinity }));
@@ -154,7 +154,7 @@ test('Active duration uses monotonic time and excludes pauses/hidden intervals',
 });
 
 test('Saved choice hides prompt until privacy link is opened', () => {
-  for (const consent of ['granted', 'denied']) {
+  for (const consent of [undefined, 'granted', 'denied']) {
     const a = setup({ consent });
     a.initAnalytics();
     assert.equal(a.elements.get('analytics-notice').hidden, true);
@@ -162,6 +162,7 @@ test('Saved choice hides prompt until privacy link is opened', () => {
     window.location.hash = '#privacy';
     window.history = { replaceState() {} };
     b.initAnalytics();
+    assert.equal(b.calls.length, 0);
     assert.equal(b.elements.get('analytics-notice').hidden, false);
   }
 });

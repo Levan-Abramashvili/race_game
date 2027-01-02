@@ -252,6 +252,6 @@ npm run build
 [шаблон отчёта по реальным данным](./ANALYTICS_REPORT.md).
 
 Конфигурация — `src/analytics-config.ts`, отправка — `src/analytics.ts`,
-события попытки — `src/game/telemetry.ts`. Статистика включается после согласия.
+события попытки — `src/game/telemetry.ts`. Статистика запускается автоматически, если игрок ранее не отказался. [Настройки статистики](https://levan-abramashvili.github.io/race_game/#privacy).
 На dev-сервере события видны только в консоли; для проверки доставки нужна
 опубликованная версия. Проверки: `npm run test:analytics` и `npm run build`.
