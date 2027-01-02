@@ -25,7 +25,6 @@ import {
   ENEMY_COLORS,
   ENEMY_GAP,
   ENEMY_TYPES,
-  FLASH_DECAY,
   FLOATER_LIFE,
   INVULN_FRAMES,
   LANES,
@@ -83,6 +82,14 @@ import type {
   PlayerCar,
 } from './types';
 
+function retain<T>(items: T[], keep: (item: T) => boolean): void {
+  let count = 0;
+  for (const item of items) {
+    if (keep(item)) items[count++] = item;
+  }
+  if (count !== items.length) items.length = count;
+}
+
 /**
  * Игра «Гонщик»: игрок объезжает машины и набирает очки.
  * Логика перенесена 1:1 из canvas-версии, состояние инкапсулировано в классе.
@@ -97,6 +104,7 @@ export class RacerGame {
   private readonly player: PlayerCar;
 
   private enemies: EnemyCar[] = [];
+  private readonly laneCars = Array.from({ length: LANES }, (): EnemyCar[] => []);
   private landscape?: HTMLCanvasElement;
   private landscapeId = "";
   private readonly landscapes = new Map<string, HTMLCanvasElement>();
@@ -163,9 +171,6 @@ export class RacerGame {
   private coins = 0;
   /** Общий банк монет (хранится в localStorage). */
   private totalCoins = 0;
-  /** Вспышка экрана на событие: цвет и текущая прозрачность (0 — не показывать). */
-  private flashColor = '#ffffff';
-  private flashAlpha = 0;
   /** Всплывающие подписи для отклика на события. */
   private floaters: Floater[] = [];
   private coinLabel?: Floater;
@@ -1131,15 +1136,17 @@ export class RacerGame {
   private checkPasses(): void {
     const p = this.player;
     const bottom = p.y + p.h;
-    const alongside = this.enemies.filter(e => !e.destroyed && e.y < bottom && e.y + e.h > p.y);
-    for (const e of alongside) {
+    let left: EnemyCar | undefined;
+    let right: EnemyCar | undefined;
+    for (const e of this.enemies) {
+      if (e.destroyed || e.y >= bottom || e.y + e.h <= p.y) continue;
       const gap = Math.max(e.x - p.x - p.w, p.x - e.x - e.w);
       if (gap < 0) e.touched = true;
       else if (gap <= CLOSE_GAP) e.close = true;
+      if (e.pair) continue;
+      if (!left && e.x + e.w <= p.x && p.x - e.x - e.w <= 45) left = e;
+      if (!right && e.x >= p.x + p.w && e.x - p.x - p.w <= 45) right = e;
     }
-    // Связываем пару один раз. Бонус выдаётся после полного обгона обеих машин.
-    const left = alongside.find(e => !e.pair && e.x + e.w <= p.x && p.x - e.x - e.w <= 45);
-    const right = alongside.find(e => !e.pair && e.x >= p.x + p.w && e.x - p.x - p.w <= 45);
     if (left && right) left.pair = right.pair = { passed: 0 };
     for (const e of this.enemies) {
       if (e.destroyed || e.touched || e.passed || e.y < bottom) continue;
@@ -2066,7 +2073,6 @@ export class RacerGame {
     this.phase2BannerFrames = 0;
     this.bannerTitle = '';
     this.bannerSub = '';
-    this.flashAlpha = 0;
     this.floaters = [];
     this.coinLabel = undefined;
     this.speedFlashFrames = 0;
@@ -2126,7 +2132,6 @@ export class RacerGame {
     this.ramFrames = 0;
     this.invulnFrames = 0;
     this.shake = 0;
-    this.flashAlpha = 0;
     this.floaters = [];
     this.coinLabel = undefined;
     this.player.x = this.roadX + ROAD_W / 2 - PLAYER_W / 2;
@@ -2191,10 +2196,9 @@ export class RacerGame {
     this.bannerSub = next === 3 ? 'Кульминация: скорость +25%, машины парами!' : 'Скорость +10%, машин больше!';
     this.bannerColor = next === 3 ? '#ff3b3b' : '#fbbf24';
     this.phase2BannerFrames = PHASE2_BANNER_FRAMES;
-    this.flashScreen(this.bannerColor, 0.3);
   }
 
-  /** Смена локации в бесконечном режиме: баннер и вспышка. */
+  /** Смена локации в бесконечном режиме: баннер. */
   private enterLocation(): void {
     this.locationIndex++;
     this.locationStage++;
@@ -2202,7 +2206,6 @@ export class RacerGame {
     this.bannerSub = 'Новая дорога впереди!';
     this.bannerColor = '#ffbc65';
     this.phase2BannerFrames = PHASE2_BANNER_FRAMES;
-    this.flashScreen('#ffbc65', 0.25);
   }
 
   /** Сохраняет рекорд, если он побит (хранилище может быть недоступно). */
@@ -2240,12 +2243,6 @@ export class RacerGame {
     }
   }
 
-  /** Вспышка экрана: цвет и прозрачность (гаснет в updateEffects). */
-  private flashScreen(color: string, alpha: number): void {
-    this.flashColor = color;
-    this.flashAlpha = Math.max(this.flashAlpha, alpha);
-  }
-
   private showCoinStreak(x: number, y: number): void {
     if (!this.coinLabel || !this.floaters.includes(this.coinLabel)) {
       this.coinStreak = 0;
@@ -2265,17 +2262,14 @@ export class RacerGame {
     return label;
   }
 
-  /** Отклик на события: гаснут вспышки, живут и поднимаются числа. */
+  /** Отклик на события: поднимаются и исчезают числа. */
   private updateEffects(): void {
     if (this.paused) return;
-    if (this.flashAlpha > 0) {
-      this.flashAlpha = Math.max(0, this.flashAlpha - FLASH_DECAY);
-    }
     for (const f of this.floaters) {
       f.life--;
       f.y -= 0.9;
     }
-    this.floaters = this.floaters.filter((f) => f.life > 0);
+    retain(this.floaters, (f) => f.life > 0);
     if (this.speedFlashFrames > 0) this.speedFlashFrames--;
   }
 
@@ -2350,14 +2344,20 @@ export class RacerGame {
     }
 
     // Игрок обгоняет поток. Относительно асфальта все едут вверх.
+    for (const lane of this.laneCars) lane.length = 0;
     for (const e of this.enemies) {
       e.y += roadSpeed - e.own;
+      // Короткие списки полос сразу заполняем по y, сохраняя порядок при равенстве.
+      const lane = this.laneCars[e.lane];
+      let i = lane.length;
+      while (i > 0 && lane[i - 1].y > e.y) {
+        lane[i] = lane[i - 1];
+        i--;
+      }
+      lane[i] = e;
     }
 
-    // Разводим машины в одной полосе, чтобы они не проваливались друг в друга
-    for (let lane = 0; lane < LANES; lane++) {
-      // Впереди машина с меньшим y.
-      const inLane = this.enemies.filter((e) => e.lane === lane).sort((a, b) => a.y - b.y);
+    for (const inLane of this.laneCars) {
       for (let i = 1; i < inLane.length; i++) {
         const front = inLane[i - 1];
         const back = inLane[i];
@@ -2371,7 +2371,7 @@ export class RacerGame {
       }
     }
 
-    this.enemies = this.enemies.filter((e) => e.y < this.height + 100);
+    retain(this.enemies, (e) => e.y < this.height + 100);
 
     // Спавн бонусов: таран (синий щит с молнией) и жизнь (сердце)
     const hasRam = this.bonuses.some((b) => b.kind === 'ram');
@@ -2399,11 +2399,10 @@ export class RacerGame {
       if (b.y > this.height + 60) continue;
       if (this.collide(this.player, b)) {
         if (b.kind === 'ram') {
-          // Таран: отклик — вспышка, подпись и таймер в HUD
+          // Таран: отклик — подпись и таймер в HUD
           this.ramFrames = this.ramTime();
           void this.sound.play('boost', .31);
           this.addFloater(b.x + b.w / 2, b.y, 'ТАРАН', '#ffd700');
-          this.flashScreen('#ffd700', 0.35);
         } else if (b.kind === 'coin') {
           // Монета: +1 в банк; частые записи объединяются, при уходе сохраняем сразу.
           this.coins++;
@@ -2412,13 +2411,11 @@ export class RacerGame {
           this.advanceTask('coins');
           this.queueSaveCoins();
           this.showCoinStreak(b.x + b.w / 2, b.y);
-          this.flashScreen('#ffd700', 0.15);
         } else {
           // Жизнь: +1 сердце (не больше максимума)
           this.lives = Math.min(MAX_LIVES, this.lives + 1);
           void this.sound.play('coin', .23, 1.35);
           this.addFloater(b.x + b.w / 2, b.y, '+1 ❤', '#ff5c8a');
-          this.flashScreen('#ff5c8a', 0.3);
         }
         continue;
       }
@@ -2442,7 +2439,6 @@ export class RacerGame {
           this.advanceTask('ram');
           this.shake = 8;
           this.addFloater(this.player.x + this.player.w / 2, this.player.y - 72, '+' + RAM_HIT_SCORE, '#ffffff');
-          this.flashScreen('#ffffff', 0.2);
         } else if (this.invulnFrames === 0) {
           // Столкновение отнимает жизнь; враг разбивается, игрок на время неуязвим
           e.destroyed = true;
@@ -2451,7 +2447,6 @@ export class RacerGame {
           this.damaged = true;
           this.cleanFrames = 0;
           this.shake = 16;
-          this.flashScreen('#ff3b3b', 0.45);
           this.addFloater(this.player.x + this.player.w / 2, this.player.y - 10, '-1 ❤', '#ff3b3b');
           this.invulnFrames = this.guardTime();
           if (this.lives <= 0) {
@@ -2465,7 +2460,7 @@ export class RacerGame {
       }
     }
     if (!this.gameOver) this.checkPasses();
-    this.enemies = this.enemies.filter((e) => !e.destroyed);
+    retain(this.enemies, (e) => !e.destroyed);
     if (this.gameOver) return;
 
     // Очки и ускорение (предел скорости зависит от сложности)
@@ -2560,15 +2555,6 @@ export class RacerGame {
 
     // Вспышки мигалки полиции далеко позади (поверх дороги, под оверлеями)
     this.drawPoliceLights();
-
-    // Вспышка экрана на событие (бонус, таран, авария, фаза 2)
-    if (this.flashAlpha > 0) {
-      ctx.save();
-      ctx.globalAlpha = this.flashAlpha;
-      ctx.fillStyle = this.flashColor;
-      ctx.fillRect(0, 0, this.width, this.height);
-      ctx.restore();
-    }
 
     if (this.paused) {
       this.drawPauseMenu();
@@ -2700,7 +2686,7 @@ export class RacerGame {
     this.lastTick = now;
     const moving = this.started && !this.paused && !this.gameOver && !this.levelComplete;
     const updateStart = profileEnabled ? performance.now() : 0;
-    const fading = !this.paused && (this.flashAlpha > 0 || this.floaters.length > 0);
+    const fading = !this.paused && this.floaters.length > 0;
     if (moving || fading) {
       this.pendingTime += Math.min(elapsed, step * 4);
       while (this.pendingTime + .001 >= step) {
