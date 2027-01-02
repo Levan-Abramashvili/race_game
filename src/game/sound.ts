@@ -1,11 +1,21 @@
 import { profileEnabled, recordAudio, recordAudioState } from './performance';
 
-const clips = ['coin', 'boost', 'crash', 'start', 'victory', 'defeat', 'arcade'] as const;
+const clips = ['arcade', 'start', 'coin', 'boost', 'crash', 'victory', 'defeat'] as const;
 type AudioName = typeof clips[number];
 type Clip = Exclude<AudioName, 'arcade'>;
 type Voice = { source: AudioBufferSourceNode; gain: GainNode };
 const MAX_EFFECT_VOICES = 16;
 const VOLUME_PREVIEW_INTERVAL = 150;
+
+// В сборке Vite передаёт встроенные дорожки. WAV остаётся запасным форматом.
+const audioData = new Map<AudioName, string>();
+
+export function prepareAudio(files: Record<string, string>): void {
+  for (const name of clips) {
+    const url = files['./audio/' + name + '.mp3'];
+    if (url) audioData.set(name, url);
+  }
+}
 
 export class GameSound {
   muted = false;
@@ -60,16 +70,28 @@ export class GameSound {
         this.context = context;
         this.master = context.createGain();
         this.master.gain.value = this.volume / 50;
-        this.stream = context.createMediaStreamDestination();
-        this.master.connect(this.stream);
-        const output = new Audio();
-        output.setAttribute('playsinline', '');
-        output.srcObject = this.stream.stream;
-        // Громкость управляется GainNode, в том числе на iPhone.
-        output.volume = 1;
-        this.output = output;
-        output.onpause = () => { this.outputReady = false; this.reportState(); };
-        output.onerror = () => { this.outputReady = false; this.reportState(); };
+        const ios = typeof navigator !== 'undefined' &&
+          (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+            (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+        if (ios) {
+          // На iOS не зависим от разрешения на запуск второго медиаплеера.
+          try {
+            const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+            if (session) session.type = 'playback';
+          } catch { /* Старые версии Safari используют стандартный аудиорежим. */ }
+          this.master.connect(context.destination);
+        } else {
+          this.stream = context.createMediaStreamDestination();
+          this.master.connect(this.stream);
+          const output = new Audio();
+          output.setAttribute('playsinline', '');
+          output.srcObject = this.stream.stream;
+          // Громкость управляется GainNode, в том числе на iPhone.
+          output.volume = 1;
+          this.output = output;
+          output.onpause = () => { this.outputReady = false; this.reportState(); };
+          output.onerror = () => { this.outputReady = false; this.reportState(); };
+        }
         context.onstatechange = () => { this.reportState(); this.playMusic(); };
         // Нулевой буфер поддерживает поток между эффектами; звука в меню нет.
         this.silence = context.createBufferSource();
@@ -86,8 +108,10 @@ export class GameSound {
           .catch(error => console.warn('Не удалось возобновить звук', error))
           .finally(() => { this.resumePending = false; this.reportState(); });
       }
-      if (!this.outputReady && !this.outputPending) {
-        const output = this.output!;
+      if (!this.output) {
+        this.outputReady = true;
+      } else if (!this.outputReady && !this.outputPending) {
+        const output = this.output;
         this.outputPending = true;
         void output.play().then(() => {
           this.outputReady = !this.hidden && !output.paused;
@@ -110,12 +134,17 @@ export class GameSound {
   private async load(context: AudioContext, name: AudioName): Promise<void> {
     this.loading.add(name);
     try {
-      const response = await fetch('./audio/' + name + '.wav');
-      if (!response.ok) throw new Error(name + ': HTTP ' + response.status);
-      const bytes = await response.arrayBuffer();
-      const buffer = await new Promise<AudioBuffer>((resolve, reject) => {
-        context.decodeAudioData(bytes, resolve, reject)?.then(resolve, reject);
-      });
+      const decode = async (url: string) => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(name + ': HTTP ' + response.status);
+        const bytes = await response.arrayBuffer();
+        return new Promise<AudioBuffer>((resolve, reject) => {
+          context.decodeAudioData(bytes, resolve, reject)?.then(resolve, reject);
+        });
+      };
+      const wav = './audio/' + name + '.wav';
+      const mp3 = audioData.get(name);
+      const buffer = await (mp3 ? decode(mp3).catch(() => decode(wav)) : decode(wav));
       this.buffers.set(name, buffer);
       if (name === 'arcade') this.playMusic();
     } catch (error) {

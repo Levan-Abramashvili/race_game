@@ -55,8 +55,6 @@ import {
   PHASE3_SPAWN_MULT,
   PHASE3_SPEED_MULT,
   PLAYER_W,
-  POLICE_LIGHT_CYCLE,
-  POLICE_LIGHT_RADIUS,
   RAM_BONUS_CHANCE,
   RAM_DURATION,
   RAM_HINT_FRAMES,
@@ -97,7 +95,8 @@ function retain<T>(items: T[], keep: (item: T) => boolean): void {
 export class RacerGame {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly width: number;
-  private readonly height: number;
+  private height: number;
+  private readonly baseHeight: number;
   private readonly roadX: number;
   private readonly laneW: number;
 
@@ -191,7 +190,7 @@ export class RacerGame {
     this.ctx = ctx;
 
     this.width = canvas.width;
-    this.height = canvas.height;
+    this.baseHeight = this.height = canvas.height;
 
     this.roadX = (this.width - ROAD_W) / 2;
     this.laneW = ROAD_W / LANES;
@@ -252,6 +251,27 @@ export class RacerGame {
     });
     requestAnimationFrame(this.loop);
     this.warmGraphics();
+  }
+
+  fitScreen(phone: boolean): void {
+    const rect = this.canvas.getBoundingClientRect();
+    const height = phone && rect.width > 0
+      ? Math.max(this.baseHeight, Math.round(this.width * rect.height / rect.width))
+      : this.baseHeight;
+    const delta = height - this.height;
+    if (!delta) return;
+    this.canvas.height = this.height = height;
+    // При изменении высоты Safari сохраняем интервалы до машин и бонусов.
+    this.player.y += delta;
+    for (const group of [this.enemies, this.bonuses, this.floaters]) {
+      for (const item of group) item.y += delta;
+    }
+    this.previousPositions = new WeakMap();
+    this.redraw = true;
+  }
+
+  private get menuOffset(): number {
+    return Math.floor((this.height - this.baseHeight) / 2);
   }
 
   // Ввод. Используем e.code (физическая клавиша), а не e.key —
@@ -825,44 +845,6 @@ export class RacerGame {
     ctx.fillRect(x + w - 1, y + h * 0.72, 4, h * 0.14);
   }
 
-  /**
-   * Полиция далеко позади (как в GTA): у нижнего края экрана попеременно
-   * вспыхивают красное и синее пятна света — машины самой не видно.
-   */
-  private readonly policeGlows = new Map<string, HTMLCanvasElement>();
-
-  private drawPoliceLights(): void {
-    const ctx = this.ctx;
-    const pulse = Math.sin(this.renderFrame / POLICE_LIGHT_CYCLE * Math.PI * 2);
-    const dim = 0.15;
-
-    const drawGlow = (cx: number, color: [number, number, number], alpha: number): void => {
-      const key = color.join(',');
-      let image = this.policeGlows.get(key);
-      if (!image) {
-        image = document.createElement('canvas');
-        image.width = this.width;
-        image.height = POLICE_LIGHT_RADIUS;
-        const pen = image.getContext('2d')!;
-        const cy = POLICE_LIGHT_RADIUS + 40;
-        const glow = pen.createRadialGradient(cx, cy, 0, cx, cy, POLICE_LIGHT_RADIUS);
-        glow.addColorStop(0, `rgba(${key},1)`);
-        glow.addColorStop(1, `rgba(${key},0)`);
-        pen.fillStyle = glow;
-        pen.fillRect(0, 0, image.width, image.height);
-        this.policeGlows.set(key, image);
-      }
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(image, 0, this.height - POLICE_LIGHT_RADIUS);
-    };
-
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    drawGlow(this.width * 0.28, [255, 26, 26], dim + Math.max(0, pulse) * .4);
-    drawGlow(this.width * 0.72, [26, 107, 255], dim + Math.max(0, -pulse) * .4);
-    ctx.restore();
-  }
-
   /** Сердце из двух дуг Безье — для HUD и бонуса-жизни. */
   private drawHeart(cx: number, cy: number, r: number, color: string, ctx = this.ctx): void {
     ctx.save();
@@ -1041,9 +1023,9 @@ export class RacerGame {
     const offset = this.renderDistance % this.landscape.height;
     const top = Math.min(offset, this.height);
     if (top > 0) ctx.drawImage(this.landscape, 0, this.landscape.height - offset, this.width, top, 0, 0, this.width, top);
-    if (offset < this.height) {
-      const bottom = this.height - offset;
-      ctx.drawImage(this.landscape, 0, 0, this.width, bottom, 0, offset, this.width, bottom);
+    for (let y = offset; y < this.height; y += this.landscape.height) {
+      const h = Math.min(this.landscape.height, this.height - y);
+      ctx.drawImage(this.landscape, 0, 0, this.width, h, 0, y, this.width, h);
     }
 
     // Крайние линии (сплошные): фаза 2 — оранжевые, фаза 3 — красные
@@ -1348,7 +1330,7 @@ export class RacerGame {
     const rect = this.canvas.getBoundingClientRect();
     return {
       x: (clientX - rect.left) * (this.canvas.width / rect.width),
-      y: (clientY - rect.top) * (this.canvas.height / rect.height),
+      y: (clientY - rect.top) * (this.canvas.height / rect.height) - ((!this.started || this.paused) ? this.menuOffset : 0),
     };
   }
 
@@ -2006,6 +1988,7 @@ export class RacerGame {
     c.save();
     c.fillStyle = '#08091bbb';
     c.fillRect(0, 0, this.width, this.height);
+    c.translate(0, this.menuOffset);
     this.drawPanel(30, confirm ? 298 : 190, 440, confirm ? 362 : 470, confirm ? '#ff897c' : '#ffbc65');
     c.textAlign = 'center';
     c.font = 'bold 30px Arial, sans-serif';
@@ -2032,8 +2015,8 @@ export class RacerGame {
     return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   }
 
-  /** Запуск заезда из меню или заново после аварии (режим и уровень сохраняются). */
   private startGame(): void {
+    this.redraw = true;
     this.pendingTime = 0;
     this.lastTick = undefined;
     this.renderAlpha = 1;
@@ -2056,7 +2039,7 @@ export class RacerGame {
     this.started = true;
     this.sound.setRacing(true);
     // Сбрасываем кадр и разметку: иначе после длинной сессии таймеры
-    // (ускорение, волны, мигалка) продолжали бы идти с прошлого значения
+    // (ускорение, волны) продолжали бы идти с прошлого значения
     this.frame = 0;
     this.impactFrame = -Infinity;
     this.roadOffset = 0;
@@ -2494,10 +2477,15 @@ export class RacerGame {
 
     // Меню в начале игры: рисуем только фон и меню, без HUD
     if (!this.started && !this.gameOver && !this.levelComplete) {
+      ctx.save();
+      ctx.fillStyle = '#111326';
+      ctx.fillRect(0, 0, this.width, this.height);
+      ctx.translate(0, this.menuOffset);
       if (this.board === 'sound') this.drawSoundWindow();
       else if (this.board) this.drawBoard();
       else if (this.garageOpen) this.drawGarage();
       else this.drawMenu();
+      ctx.restore();
       return;
     }
 
@@ -2553,9 +2541,6 @@ export class RacerGame {
     ctx.restore();
     this.drawHUD();
 
-    // Вспышки мигалки полиции далеко позади (поверх дороги, под оверлеями)
-    this.drawPoliceLights();
-
     if (this.paused) {
       this.drawPauseMenu();
     } else if (this.levelComplete) {
@@ -2580,10 +2565,10 @@ export class RacerGame {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffbc65';
     ctx.font = 'bold 42px Arial, sans-serif';
-    this.drawStars(250, 262, rating(this.levelIndex, this.score), 30);
+    this.drawStars(250, 262 + this.menuOffset, rating(this.levelIndex, this.score), 30);
     ctx.font = 'bold 34px Arial';
     ctx.fillStyle = '#fff';
-    ctx.fillText('УРОВЕНЬ ПРОЙДЕН', 250, 338);
+    ctx.fillText('УРОВЕНЬ ПРОЙДЕН', 250, 338 + this.menuOffset);
     ctx.fillStyle = '#fff';
     ctx.font = '18px Arial, sans-serif';
     ctx.fillText('Локация: ' + this.location.label, this.width / 2, this.height / 2 - 34);

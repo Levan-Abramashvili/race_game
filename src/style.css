@@ -67,3 +67,20 @@ body {
 }
 .analytics-actions button:last-child { background: #363952; color: #fff; }
 .analytics-notice[hidden] { display: none; }
+
+@media (orientation: portrait) and (max-width: 600px) {
+  body {
+    padding: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #111326;
+  }
+  #game {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    border-radius: 0;
+    box-shadow: none;
+    aspect-ratio: auto;
+  }
+}
